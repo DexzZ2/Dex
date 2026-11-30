@@ -1,76 +1,530 @@
-local TweenService = cloneref(game:GetService("TweenService"))
-cfg.tpSpeed = 300
+local cloneref = cloneref or function(x) return x end
+local Players = cloneref(game:GetService("Players"))
+local RunService = cloneref(game:GetService("RunService"))
+local UserInputService = cloneref(game:GetService("UserInputService"))
+local Workspace = cloneref(game:GetService("Workspace"))
 
-local pTp = createTab("Teleporte")
-local activeTween
+local LocalPlayer = Players.LocalPlayer
+local env = (getgenv and getgenv()) or _G
 
-track({ Disconnect = function()
-	if activeTween then activeTween:Cancel() end
-end })
-
-local function findLocations()
-	local list = {}
-	local origin = Workspace:FindFirstChild("_WorldOrigin")
-	local folder = origin and origin:FindFirstChild("Locations")
-	if folder then
-		for _, p in ipairs(folder:GetChildren()) do
-			if p:IsA("BasePart") then
-				table.insert(list, p)
-			end
-		end
-		table.sort(list, function(a, b) return a.Name < b.Name end)
-	end
-	return list
+if env.PainelCleanup then
+	pcall(env.PainelCleanup)
 end
 
-local function flyTo(pos)
-	local root = getRoot()
-	if not root then return end
-	if activeTween then activeTween:Cancel() end
+local FLY_MODES = { "Livre (câmera)", "Plano (horizontal)" }
 
-	local target = CFrame.new(pos + Vector3.new(0, 40, 0))
-	local dist = (root.Position - target.Position).Magnitude
-	local tween = TweenService:Create(
-		root,
-		TweenInfo.new(math.max(dist / cfg.tpSpeed, 0.1), Enum.EasingStyle.Linear),
-		{ CFrame = target }
-	)
-	activeTween = tween
-	tween.Completed:Connect(function()
-		if root.Parent then
-			root.AssemblyLinearVelocity = Vector3.zero
+local cfg = {
+	noclip = false,
+	fly = false,
+	flySpeed = 80,
+	flyMode = FLY_MODES[1],
+	speed = false,
+	walkSpeed = 32,
+	infjump = false,
+}
+
+local C = {
+	bg = Color3.fromRGB(22, 22, 26),
+	panel = Color3.fromRGB(34, 34, 40),
+	side = Color3.fromRGB(28, 28, 33),
+	off = Color3.fromRGB(70, 70, 80),
+	accent = Color3.fromRGB(90, 140, 255),
+	text = Color3.fromRGB(235, 235, 240),
+}
+
+local connections = {}
+local flyUp, flyDown = false, false
+local speedApplied = false
+
+local function track(conn)
+	table.insert(connections, conn)
+	return conn
+end
+
+local function new(class, props, parent)
+	local o = Instance.new(class)
+	for k, v in pairs(props) do
+		o[k] = v
+	end
+	o.Parent = parent
+	return o
+end
+
+local function corner(obj, r)
+	new("UICorner", { CornerRadius = UDim.new(0, r or 6) }, obj)
+end
+
+local function getHumanoid()
+	local char = LocalPlayer.Character
+	return char and char:FindFirstChildOfClass("Humanoid")
+end
+
+local function getRoot()
+	local char = LocalPlayer.Character
+	return char and char:FindFirstChild("HumanoidRootPart")
+end
+
+local function isPress(i)
+	return i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch
+end
+
+local function isMove(i)
+	return i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch
+end
+
+-- Janela
+local gui = new("ScreenGui", {
+	Name = "PainelScript",
+	ResetOnSpawn = false,
+	IgnoreGuiInset = true,
+	DisplayOrder = 999,
+}, LocalPlayer:WaitForChild("PlayerGui"))
+
+local main = new("Frame", {
+	Size = UDim2.fromOffset(440, 300),
+	Position = UDim2.new(0.5, -220, 0.5, -150),
+	BackgroundColor3 = C.bg,
+	BorderSizePixel = 0,
+	Active = true,
+}, gui)
+corner(main, 10)
+
+local titleBar = new("Frame", {
+	Size = UDim2.new(1, 0, 0, 34),
+	BackgroundColor3 = C.side,
+	BorderSizePixel = 0,
+}, main)
+corner(titleBar, 10)
+
+new("TextLabel", {
+	BackgroundTransparency = 1,
+	Position = UDim2.fromOffset(12, 0),
+	Size = UDim2.new(1, -60, 1, 0),
+	Text = "Painel de Script",
+	TextColor3 = C.text,
+	Font = Enum.Font.GothamBold,
+	TextSize = 14,
+	TextXAlignment = Enum.TextXAlignment.Left,
+}, titleBar)
+
+local closeBtn = new("TextButton", {
+	AnchorPoint = Vector2.new(1, 0.5),
+	Position = UDim2.new(1, -8, 0.5, 0),
+	Size = UDim2.fromOffset(24, 24),
+	BackgroundColor3 = C.off,
+	Text = "X",
+	TextColor3 = C.text,
+	Font = Enum.Font.GothamBold,
+	TextSize = 12,
+	BorderSizePixel = 0,
+}, titleBar)
+corner(closeBtn, 6)
+
+local dragging, dragStart, startPos = false, nil, nil
+titleBar.InputBegan:Connect(function(i)
+	if isPress(i) then
+		dragging = true
+		dragStart = i.Position
+		startPos = main.Position
+	end
+end)
+track(UserInputService.InputChanged:Connect(function(i)
+	if dragging and isMove(i) then
+		local d = i.Position - dragStart
+		main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+	end
+end))
+track(UserInputService.InputEnded:Connect(function(i)
+	if isPress(i) then
+		dragging = false
+	end
+end))
+
+-- Coluna esquerda: lista de funções
+local sidebar = new("ScrollingFrame", {
+	Position = UDim2.fromOffset(0, 34),
+	Size = UDim2.new(0, 130, 1, -34),
+	BackgroundColor3 = C.side,
+	BorderSizePixel = 0,
+	ScrollBarThickness = 2,
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	CanvasSize = UDim2.new(),
+}, main)
+new("UIListLayout", { Padding = UDim.new(0, 4) }, sidebar)
+new("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, sidebar)
+
+-- Coluna direita: opções da função escolhida
+local pagesHolder = new("Frame", {
+	Position = UDim2.fromOffset(138, 42),
+	Size = UDim2.new(1, -146, 1, -50),
+	BackgroundTransparency = 1,
+}, main)
+
+local pages, fnButtons, fnDots = {}, {}, {}
+
+local function refreshDots()
+	for key, dot in pairs(fnDots) do
+		dot.BackgroundColor3 = cfg[key] and C.accent or C.off
+	end
+end
+
+local function showPage(name)
+	for n, p in pairs(pages) do
+		p.Visible = (n == name)
+	end
+	for n, b in pairs(fnButtons) do
+		b.BackgroundColor3 = (n == name) and C.off or C.panel
+	end
+end
+
+-- Componentes de opção
+local function addToggle(page, text, key, onChange)
+	local row = new("TextButton", {
+		Size = UDim2.new(1, -6, 0, 34),
+		BackgroundColor3 = C.panel,
+		AutoButtonColor = false,
+		Text = "",
+		BorderSizePixel = 0,
+	}, page)
+	corner(row)
+	new("TextLabel", {
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(10, 0),
+		Size = UDim2.new(1, -60, 1, 0),
+		Text = text,
+		TextColor3 = C.text,
+		Font = Enum.Font.GothamMedium,
+		TextSize = 13,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	}, row)
+	local pill = new("Frame", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -10, 0.5, 0),
+		Size = UDim2.fromOffset(38, 20),
+		BackgroundColor3 = C.off,
+		BorderSizePixel = 0,
+	}, row)
+	corner(pill, 10)
+	local knob = new("Frame", {
+		Size = UDim2.fromOffset(16, 16),
+		Position = UDim2.fromOffset(2, 2),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BorderSizePixel = 0,
+	}, pill)
+	corner(knob, 8)
+
+	local function render()
+		local on = cfg[key]
+		pill.BackgroundColor3 = on and C.accent or C.off
+		knob.Position = on and UDim2.fromOffset(20, 2) or UDim2.fromOffset(2, 2)
+	end
+	row.MouseButton1Click:Connect(function()
+		cfg[key] = not cfg[key]
+		render()
+		refreshDots()
+		if onChange then
+			pcall(onChange, cfg[key])
 		end
 	end)
-	tween:Play()
+	render()
 end
 
-addSlider(pTp, "Velocidade do voo", "tpSpeed", 100, 500)
+local function addSlider(page, text, key, min, max)
+	local row = new("Frame", {
+		Size = UDim2.new(1, -6, 0, 48),
+		BackgroundColor3 = C.panel,
+		BorderSizePixel = 0,
+	}, page)
+	corner(row)
+	local label = new("TextLabel", {
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(10, 4),
+		Size = UDim2.new(1, -20, 0, 20),
+		Text = text .. ": " .. cfg[key],
+		TextColor3 = C.text,
+		Font = Enum.Font.GothamMedium,
+		TextSize = 13,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	}, row)
+	local bar = new("TextButton", {
+		Position = UDim2.new(0, 10, 0, 32),
+		Size = UDim2.new(1, -20, 0, 8),
+		BackgroundColor3 = C.off,
+		Text = "",
+		AutoButtonColor = false,
+		BorderSizePixel = 0,
+	}, row)
+	corner(bar, 4)
+	local fill = new("Frame", {
+		Size = UDim2.fromScale((cfg[key] - min) / (max - min), 1),
+		BackgroundColor3 = C.accent,
+		BorderSizePixel = 0,
+	}, bar)
+	corner(fill, 4)
 
-addButton(pTp, "Parar voo", function()
-	if activeTween then activeTween:Cancel() end
-	local root = getRoot()
-	if root then root.AssemblyLinearVelocity = Vector3.zero end
+	local sliding = false
+	local function setFromX(x)
+		local a = math.clamp((x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
+		cfg[key] = math.floor(min + (max - min) * a + 0.5)
+		fill.Size = UDim2.fromScale(a, 1)
+		label.Text = text .. ": " .. cfg[key]
+	end
+	bar.InputBegan:Connect(function(i)
+		if isPress(i) then
+			sliding = true
+			setFromX(i.Position.X)
+		end
+	end)
+	track(UserInputService.InputChanged:Connect(function(i)
+		if sliding and isMove(i) then
+			setFromX(i.Position.X)
+		end
+	end))
+	track(UserInputService.InputEnded:Connect(function(i)
+		if isPress(i) then
+			sliding = false
+		end
+	end))
+end
+
+local function addSelector(page, text, key, options)
+	local btn = new("TextButton", {
+		Size = UDim2.new(1, -6, 0, 34),
+		BackgroundColor3 = C.panel,
+		Text = text .. ": " .. cfg[key],
+		TextColor3 = C.text,
+		Font = Enum.Font.GothamMedium,
+		TextSize = 13,
+		BorderSizePixel = 0,
+	}, page)
+	corner(btn)
+	btn.MouseButton1Click:Connect(function()
+		local idx = table.find(options, cfg[key]) or 0
+		cfg[key] = options[(idx % #options) + 1]
+		btn.Text = text .. ": " .. cfg[key]
+	end)
+end
+
+local function addButton(page, text, callback)
+	local btn = new("TextButton", {
+		Size = UDim2.new(1, -6, 0, 34),
+		BackgroundColor3 = C.panel,
+		Text = text,
+		TextColor3 = C.text,
+		Font = Enum.Font.GothamMedium,
+		TextSize = 13,
+		BorderSizePixel = 0,
+	}, page)
+	corner(btn)
+	btn.MouseButton1Click:Connect(function()
+		pcall(callback)
+	end)
+	return btn
+end
+
+local function addHoldPair(page, textA, textB, onA, onB)
+	local row = new("Frame", {
+		Size = UDim2.new(1, -6, 0, 34),
+		BackgroundTransparency = 1,
+	}, page)
+	local function make(text, xScale, xOff, setter)
+		local b = new("TextButton", {
+			Position = UDim2.new(xScale, xOff, 0, 0),
+			Size = UDim2.new(0.5, -3, 1, 0),
+			BackgroundColor3 = C.panel,
+			Text = text,
+			TextColor3 = C.text,
+			Font = Enum.Font.GothamMedium,
+			TextSize = 13,
+			AutoButtonColor = false,
+			BorderSizePixel = 0,
+		}, row)
+		corner(b)
+		b.InputBegan:Connect(function(i)
+			if isPress(i) then
+				setter(true)
+				b.BackgroundColor3 = C.accent
+			end
+		end)
+		b.InputEnded:Connect(function(i)
+			if isPress(i) then
+				setter(false)
+				b.BackgroundColor3 = C.panel
+			end
+		end)
+	end
+	make(textA, 0, 0, onA)
+	make(textB, 0.5, 3, onB)
+end
+
+-- Cria uma função na lista, com a página de opções dela
+local function createFunction(name, masterKey, build)
+	local btn = new("TextButton", {
+		Size = UDim2.new(1, 0, 0, 30),
+		BackgroundColor3 = C.panel,
+		Text = "  " .. name,
+		TextColor3 = C.text,
+		Font = Enum.Font.GothamMedium,
+		TextSize = 13,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		BorderSizePixel = 0,
+	}, sidebar)
+	corner(btn)
+
+	if masterKey then
+		local dot = new("Frame", {
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, -8, 0.5, 0),
+			Size = UDim2.fromOffset(8, 8),
+			BackgroundColor3 = C.off,
+			BorderSizePixel = 0,
+		}, btn)
+		corner(dot, 4)
+		fnDots[masterKey] = dot
+	end
+
+	local page = new("ScrollingFrame", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 3,
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		CanvasSize = UDim2.new(),
+		Visible = false,
+	}, pagesHolder)
+	new("UIListLayout", { Padding = UDim.new(0, 6) }, page)
+
+	pages[name] = page
+	fnButtons[name] = btn
+	btn.MouseButton1Click:Connect(function()
+		showPage(name)
+	end)
+	build(page)
+end
+
+-- Funções e opções de cada uma
+createFunction("Noclip", "noclip", function(page)
+	addToggle(page, "Ativar noclip", "noclip")
 end)
 
-local islandButtons = {}
+createFunction("Fly", "fly", function(page)
+	addToggle(page, "Ativar fly", "fly", function(on)
+		if not on then
+			local root = getRoot()
+			if root then root.AssemblyLinearVelocity = Vector3.zero end
+		end
+	end)
+	addSlider(page, "Velocidade", "flySpeed", 20, 250)
+	addSelector(page, "Modo", "flyMode", FLY_MODES)
+	addHoldPair(page, "Subir", "Descer", function(v) flyUp = v end, function(v) flyDown = v end)
+end)
 
-local function rebuildIslands()
-	for _, b in ipairs(islandButtons) do
-		b:Destroy()
-	end
-	islandButtons = {}
+createFunction("Speed", "speed", function(page)
+	addToggle(page, "Ativar speed", "speed")
+	addSlider(page, "Velocidade", "walkSpeed", 16, 150)
+end)
 
-	local list = findLocations()
-	if #list == 0 then
-		table.insert(islandButtons, addButton(pTp, "Nenhuma ilha encontrada", function() end))
-		return
+createFunction("Pulo infinito", "infjump", function(page)
+	addToggle(page, "Ativar pulo infinito", "infjump")
+end)
+
+local function cleanup()
+	for _, conn in ipairs(connections) do
+		pcall(function() conn:Disconnect() end)
 	end
-	for _, part in ipairs(list) do
-		table.insert(islandButtons, addButton(pTp, part.Name, function()
-			flyTo(part.Position)
-		end))
-	end
+	connections = {}
+	local hum = getHumanoid()
+	if hum and speedApplied then hum.WalkSpeed = 16 end
+	local root = getRoot()
+	if root and cfg.fly then root.AssemblyLinearVelocity = Vector3.zero end
+	gui:Destroy()
 end
+env.PainelCleanup = cleanup
 
-addButton(pTp, "Atualizar lista de ilhas", rebuildIslands)
-rebuildIslands()
+createFunction("Painel", nil, function(page)
+	addButton(page, "Descarregar painel", cleanup)
+end)
+
+-- Lógica das funções
+track(RunService.Stepped:Connect(function()
+	if not cfg.noclip then return end
+	local char = LocalPlayer.Character
+	if not char then return end
+	for _, part in ipairs(char:GetDescendants()) do
+		if part:IsA("BasePart") and part.CanCollide then
+			part.CanCollide = false
+		end
+	end
+end))
+
+track(RunService.Heartbeat:Connect(function()
+	local hum = getHumanoid()
+	if not hum then return end
+
+	if cfg.speed then
+		hum.WalkSpeed = cfg.walkSpeed
+		speedApplied = true
+	elseif speedApplied then
+		hum.WalkSpeed = 16
+		speedApplied = false
+	end
+
+	if not cfg.fly then return end
+	local root = getRoot()
+	local cam = Workspace.CurrentCamera
+	if not root or not cam then return end
+
+	local vertical = 0
+	if flyUp or UserInputService:IsKeyDown(Enum.KeyCode.Space) then vertical += 1 end
+	if flyDown or UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then vertical -= 1 end
+
+	local move = hum.MoveDirection
+	local vel = move
+	if cfg.flyMode == FLY_MODES[1] and move.Magnitude > 0 then
+		local look = cam.CFrame.LookVector
+		local right = cam.CFrame.RightVector
+		local flatLook = Vector3.new(look.X, 0, look.Z)
+		local flatRight = Vector3.new(right.X, 0, right.Z)
+		if flatLook.Magnitude > 0 and flatRight.Magnitude > 0 then
+			vel = look * move:Dot(flatLook.Unit) + right * move:Dot(flatRight.Unit)
+		end
+	end
+
+	root.AssemblyLinearVelocity = vel * cfg.flySpeed + Vector3.new(0, vertical * cfg.flySpeed, 0)
+end))
+
+track(UserInputService.JumpRequest:Connect(function()
+	if not cfg.infjump then return end
+	local hum = getHumanoid()
+	if hum then
+		hum:ChangeState(Enum.HumanoidStateType.Jumping)
+	end
+end))
+
+-- Abrir e fechar
+local openBtn = new("TextButton", {
+	Position = UDim2.new(0, 10, 0.5, -18),
+	Size = UDim2.fromOffset(36, 36),
+	BackgroundColor3 = C.accent,
+	Text = "M",
+	TextColor3 = Color3.new(1, 1, 1),
+	Font = Enum.Font.GothamBold,
+	TextSize = 16,
+	BorderSizePixel = 0,
+}, gui)
+corner(openBtn, 18)
+
+local function toggleMain()
+	main.Visible = not main.Visible
+end
+openBtn.MouseButton1Click:Connect(toggleMain)
+closeBtn.MouseButton1Click:Connect(function()
+	main.Visible = false
+end)
+track(UserInputService.InputBegan:Connect(function(i, processed)
+	if not processed and i.KeyCode == Enum.KeyCode.RightShift then
+		toggleMain()
+	end
+end))
+
+showPage("Noclip")
