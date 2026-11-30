@@ -80,7 +80,7 @@ end
 
 -- Cria a tela que guarda todo o painel (PlayerGui, que funciona no seu executor)
 local gui = new("ScreenGui", {
-	Name = "PainelScript",
+	Name = "Dex",
 	ResetOnSpawn = false,
 	IgnoreGuiInset = true,
 	DisplayOrder = 999,
@@ -109,7 +109,7 @@ new("TextLabel", {
 	BackgroundTransparency = 1,
 	Position = UDim2.fromOffset(12, 0),
 	Size = UDim2.new(1, -60, 1, 0),
-	Text = "Painel de Script v2",
+	Text = "Dex V1",
 	TextColor3 = C.text,
 	Font = Enum.Font.GothamBold,
 	TextSize = 14,
