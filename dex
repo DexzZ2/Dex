@@ -1,28 +1,24 @@
+-- Pega os serviços do Roblox que o painel precisa
 local cloneref = cloneref or function(x) return x end
 local Players = cloneref(game:GetService("Players"))
-local RunService = cloneref(game:GetService("RunService"))
 local UserInputService = cloneref(game:GetService("UserInputService"))
-local Workspace = cloneref(game:GetService("Workspace"))
 
 local LocalPlayer = Players.LocalPlayer
 local env = (getgenv and getgenv()) or _G
 
+-- Se o painel já estiver aberto, fecha o antigo antes de abrir o novo
 if env.PainelCleanup then
 	pcall(env.PainelCleanup)
 end
 
-local FLY_MODES = { "Livre (câmera)", "Plano (horizontal)" }
-
+-- Guarda o estado de cada opção (liga/desliga, números, seleção)
 local cfg = {
-	noclip = false,
-	fly = false,
-	flySpeed = 80,
-	flyMode = FLY_MODES[1],
-	speed = false,
-	walkSpeed = 32,
-	infjump = false,
+	exemplo = false,
+	valor = 50,
+	modo = "Modo A",
 }
 
+-- Cores do painel, mude aqui para trocar o visual
 local C = {
 	bg = Color3.fromRGB(22, 22, 26),
 	panel = Color3.fromRGB(34, 34, 40),
@@ -32,15 +28,16 @@ local C = {
 	text = Color3.fromRGB(235, 235, 240),
 }
 
+-- Lista de conexões de eventos, para desligar todas ao descarregar
 local connections = {}
-local flyUp, flyDown = false, false
-local speedApplied = false
 
+-- Registra uma conexão na lista para ser limpa depois
 local function track(conn)
 	table.insert(connections, conn)
 	return conn
 end
 
+-- Cria qualquer objeto já com suas propriedades e o pai
 local function new(class, props, parent)
 	local o = Instance.new(class)
 	for k, v in pairs(props) do
@@ -50,36 +47,30 @@ local function new(class, props, parent)
 	return o
 end
 
+-- Arredonda os cantos de um objeto
 local function corner(obj, r)
 	new("UICorner", { CornerRadius = UDim.new(0, r or 6) }, obj)
 end
 
-local function getHumanoid()
-	local char = LocalPlayer.Character
-	return char and char:FindFirstChildOfClass("Humanoid")
-end
-
-local function getRoot()
-	local char = LocalPlayer.Character
-	return char and char:FindFirstChild("HumanoidRootPart")
-end
-
+-- Detecta clique do mouse ou toque na tela (PC e celular)
 local function isPress(i)
 	return i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch
 end
 
+-- Detecta movimento do mouse ou do dedo
 local function isMove(i)
 	return i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch
 end
 
--- Janela
+-- Cria a tela que guarda todo o painel (PlayerGui, que funciona no seu executor)
 local gui = new("ScreenGui", {
-	Name = "Dex",
+	Name = "PainelScript",
 	ResetOnSpawn = false,
 	IgnoreGuiInset = true,
 	DisplayOrder = 999,
 }, LocalPlayer:WaitForChild("PlayerGui"))
 
+-- Janela principal do painel
 local main = new("Frame", {
 	Size = UDim2.fromOffset(440, 300),
 	Position = UDim2.new(0.5, -220, 0.5, -150),
@@ -89,6 +80,7 @@ local main = new("Frame", {
 }, gui)
 corner(main, 10)
 
+-- Barra de cima, é por ela que você arrasta a janela
 local titleBar = new("Frame", {
 	Size = UDim2.new(1, 0, 0, 34),
 	BackgroundColor3 = C.side,
@@ -96,17 +88,19 @@ local titleBar = new("Frame", {
 }, main)
 corner(titleBar, 10)
 
+-- Título do painel (mude o texto para saber se a versão nova carregou)
 new("TextLabel", {
 	BackgroundTransparency = 1,
 	Position = UDim2.fromOffset(12, 0),
 	Size = UDim2.new(1, -60, 1, 0),
-	Text = "dex",
+	Text = "Painel de Script v1",
 	TextColor3 = C.text,
 	Font = Enum.Font.GothamBold,
 	TextSize = 14,
 	TextXAlignment = Enum.TextXAlignment.Left,
 }, titleBar)
 
+-- Botão X que esconde a janela
 local closeBtn = new("TextButton", {
 	AnchorPoint = Vector2.new(1, 0.5),
 	Position = UDim2.new(1, -8, 0.5, 0),
@@ -120,6 +114,7 @@ local closeBtn = new("TextButton", {
 }, titleBar)
 corner(closeBtn, 6)
 
+-- Sistema de arrastar a janela pela barra de cima
 local dragging, dragStart, startPos = false, nil, nil
 titleBar.InputBegan:Connect(function(i)
 	if isPress(i) then
@@ -140,7 +135,7 @@ track(UserInputService.InputEnded:Connect(function(i)
 	end
 end))
 
--- Coluna esquerda: lista de funções
+-- Coluna da esquerda, onde fica a lista de funções
 local sidebar = new("ScrollingFrame", {
 	Position = UDim2.fromOffset(0, 34),
 	Size = UDim2.new(0, 130, 1, -34),
@@ -153,21 +148,24 @@ local sidebar = new("ScrollingFrame", {
 new("UIListLayout", { Padding = UDim.new(0, 4) }, sidebar)
 new("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, sidebar)
 
--- Coluna direita: opções da função escolhida
+-- Área da direita, onde aparecem as opções da função escolhida
 local pagesHolder = new("Frame", {
 	Position = UDim2.fromOffset(138, 42),
 	Size = UDim2.new(1, -146, 1, -50),
 	BackgroundTransparency = 1,
 }, main)
 
+-- Tabelas que guardam as páginas, os botões da lista e as bolinhas de status
 local pages, fnButtons, fnDots = {}, {}, {}
 
+-- Atualiza as bolinhas: azul se a função está ligada, cinza se desligada
 local function refreshDots()
 	for key, dot in pairs(fnDots) do
 		dot.BackgroundColor3 = cfg[key] and C.accent or C.off
 	end
 end
 
+-- Mostra a página da função escolhida e esconde as outras
 local function showPage(name)
 	for n, p in pairs(pages) do
 		p.Visible = (n == name)
@@ -177,7 +175,7 @@ local function showPage(name)
 	end
 end
 
--- Componentes de opção
+-- Componente: interruptor de liga/desliga
 local function addToggle(page, text, key, onChange)
 	local row = new("TextButton", {
 		Size = UDim2.new(1, -6, 0, 34),
@@ -229,6 +227,7 @@ local function addToggle(page, text, key, onChange)
 	render()
 end
 
+-- Componente: barra deslizante para escolher um número
 local function addSlider(page, text, key, min, max)
 	local row = new("Frame", {
 		Size = UDim2.new(1, -6, 0, 48),
@@ -287,6 +286,7 @@ local function addSlider(page, text, key, min, max)
 	end))
 end
 
+-- Componente: seletor que troca de opção a cada clique
 local function addSelector(page, text, key, options)
 	local btn = new("TextButton", {
 		Size = UDim2.new(1, -6, 0, 34),
@@ -305,6 +305,7 @@ local function addSelector(page, text, key, options)
 	end)
 end
 
+-- Componente: botão simples que executa uma ação ao clicar
 local function addButton(page, text, callback)
 	local btn = new("TextButton", {
 		Size = UDim2.new(1, -6, 0, 34),
@@ -322,42 +323,7 @@ local function addButton(page, text, callback)
 	return btn
 end
 
-local function addHoldPair(page, textA, textB, onA, onB)
-	local row = new("Frame", {
-		Size = UDim2.new(1, -6, 0, 34),
-		BackgroundTransparency = 1,
-	}, page)
-	local function make(text, xScale, xOff, setter)
-		local b = new("TextButton", {
-			Position = UDim2.new(xScale, xOff, 0, 0),
-			Size = UDim2.new(0.5, -3, 1, 0),
-			BackgroundColor3 = C.panel,
-			Text = text,
-			TextColor3 = C.text,
-			Font = Enum.Font.GothamMedium,
-			TextSize = 13,
-			AutoButtonColor = false,
-			BorderSizePixel = 0,
-		}, row)
-		corner(b)
-		b.InputBegan:Connect(function(i)
-			if isPress(i) then
-				setter(true)
-				b.BackgroundColor3 = C.accent
-			end
-		end)
-		b.InputEnded:Connect(function(i)
-			if isPress(i) then
-				setter(false)
-				b.BackgroundColor3 = C.panel
-			end
-		end)
-	end
-	make(textA, 0, 0, onA)
-	make(textB, 0.5, 3, onB)
-end
-
--- Cria uma função na lista, com a página de opções dela
+-- Cria uma função na lista da esquerda, com a página de opções dela
 local function createFunction(name, masterKey, build)
 	local btn = new("TextButton", {
 		Size = UDim2.new(1, 0, 0, 30),
@@ -402,106 +368,32 @@ local function createFunction(name, masterKey, build)
 	build(page)
 end
 
--- Funções e opções de cada uma
-createFunction("Noclip", "noclip", function(page)
-	addToggle(page, "Ativar noclip", "noclip")
-end)
-
-createFunction("Fly", "fly", function(page)
-	addToggle(page, "Ativar fly", "fly", function(on)
-		if not on then
-			local root = getRoot()
-			if root then root.AssemblyLinearVelocity = Vector3.zero end
-		end
+-- Função de exemplo que mostra todos os componentes (não faz nada no jogo)
+createFunction("Exemplo", "exemplo", function(page)
+	addToggle(page, "Interruptor", "exemplo")
+	addSlider(page, "Barra", "valor", 0, 100)
+	addSelector(page, "Seletor", "modo", { "Modo A", "Modo B", "Modo C" })
+	addButton(page, "Botão", function()
+		print("botão clicado")
 	end)
-	addSlider(page, "Velocidade", "flySpeed", 20, 250)
-	addSelector(page, "Modo", "flyMode", FLY_MODES)
-	addHoldPair(page, "Subir", "Descer", function(v) flyUp = v end, function(v) flyDown = v end)
 end)
 
-createFunction("Speed", "speed", function(page)
-	addToggle(page, "Ativar speed", "speed")
-	addSlider(page, "Velocidade", "walkSpeed", 16, 150)
-end)
-
-createFunction("Pulo infinito", "infjump", function(page)
-	addToggle(page, "Ativar pulo infinito", "infjump")
-end)
-
+-- Desliga tudo e remove o painel da tela
 local function cleanup()
 	for _, conn in ipairs(connections) do
 		pcall(function() conn:Disconnect() end)
 	end
 	connections = {}
-	local hum = getHumanoid()
-	if hum and speedApplied then hum.WalkSpeed = 16 end
-	local root = getRoot()
-	if root and cfg.fly then root.AssemblyLinearVelocity = Vector3.zero end
 	gui:Destroy()
 end
 env.PainelCleanup = cleanup
 
+-- Aba final do painel, com o botão de descarregar
 createFunction("Painel", nil, function(page)
 	addButton(page, "Descarregar painel", cleanup)
 end)
 
--- Lógica das funções
-track(RunService.Stepped:Connect(function()
-	if not cfg.noclip then return end
-	local char = LocalPlayer.Character
-	if not char then return end
-	for _, part in ipairs(char:GetDescendants()) do
-		if part:IsA("BasePart") and part.CanCollide then
-			part.CanCollide = false
-		end
-	end
-end))
-
-track(RunService.Heartbeat:Connect(function()
-	local hum = getHumanoid()
-	if not hum then return end
-
-	if cfg.speed then
-		hum.WalkSpeed = cfg.walkSpeed
-		speedApplied = true
-	elseif speedApplied then
-		hum.WalkSpeed = 16
-		speedApplied = false
-	end
-
-	if not cfg.fly then return end
-	local root = getRoot()
-	local cam = Workspace.CurrentCamera
-	if not root or not cam then return end
-
-	local vertical = 0
-	if flyUp or UserInputService:IsKeyDown(Enum.KeyCode.Space) then vertical += 1 end
-	if flyDown or UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then vertical -= 1 end
-
-	local move = hum.MoveDirection
-	local vel = move
-	if cfg.flyMode == FLY_MODES[1] and move.Magnitude > 0 then
-		local look = cam.CFrame.LookVector
-		local right = cam.CFrame.RightVector
-		local flatLook = Vector3.new(look.X, 0, look.Z)
-		local flatRight = Vector3.new(right.X, 0, right.Z)
-		if flatLook.Magnitude > 0 and flatRight.Magnitude > 0 then
-			vel = look * move:Dot(flatLook.Unit) + right * move:Dot(flatRight.Unit)
-		end
-	end
-
-	root.AssemblyLinearVelocity = vel * cfg.flySpeed + Vector3.new(0, vertical * cfg.flySpeed, 0)
-end))
-
-track(UserInputService.JumpRequest:Connect(function()
-	if not cfg.infjump then return end
-	local hum = getHumanoid()
-	if hum then
-		hum:ChangeState(Enum.HumanoidStateType.Jumping)
-	end
-end))
-
--- Abrir e fechar
+-- Botão redondo M que abre e fecha a janela
 local openBtn = new("TextButton", {
 	Position = UDim2.new(0, 10, 0.5, -18),
 	Size = UDim2.fromOffset(36, 36),
@@ -514,6 +406,7 @@ local openBtn = new("TextButton", {
 }, gui)
 corner(openBtn, 18)
 
+-- Alterna a janela entre visível e escondida
 local function toggleMain()
 	main.Visible = not main.Visible
 end
@@ -521,10 +414,13 @@ openBtn.MouseButton1Click:Connect(toggleMain)
 closeBtn.MouseButton1Click:Connect(function()
 	main.Visible = false
 end)
+
+-- Atalho do teclado RightShift para abrir e fechar (PC)
 track(UserInputService.InputBegan:Connect(function(i, processed)
 	if not processed and i.KeyCode == Enum.KeyCode.RightShift then
 		toggleMain()
 	end
 end))
 
-showPage("Noclip")
+-- Abre já na primeira função da lista
+showPage("Exemplo")
