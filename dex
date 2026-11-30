@@ -563,8 +563,109 @@ local function cleanup()
 end
 env.PainelCleanup = cleanup
 
--- Aba final do painel, com o botão de descarregar
+-- Procura um lugar que fica acima do menu do Roblox (gethui ou CoreGui)
+local function getTopParent()
+	local candidates = {
+		function() return gethui and gethui() end,
+		function() return cloneref(game:GetService("CoreGui")) end,
+	}
+	for _, get in ipairs(candidates) do
+		local ok, p = pcall(get)
+		if ok and p then
+			return p
+		end
+	end
+	return nil
+end
+
+-- Move o painel para cima do menu (on = true) ou de volta para o PlayerGui (on = false)
+local function moveGui(on)
+	if on then
+		local target = getTopParent()
+		if not target then
+			return false
+		end
+		if syn and syn.protect_gui then
+			pcall(syn.protect_gui, gui)
+		end
+		local ok = pcall(function()
+			gui.Parent = target
+		end)
+		if ok then
+			gui.DisplayOrder = 2147483647
+		end
+		return ok
+	end
+	gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+	gui.DisplayOrder = 999
+	return true
+end
+
+-- Função Painel: opção de ficar acima do menu do Roblox e botão de descarregar
 createFunction("Painel", nil, function(page)
+	local aboveMenu = false
+	local aboveBtn
+	local TEXT_OFF = "Acima do menu do Roblox: OFF"
+	local TEXT_ON = "Acima do menu do Roblox: ON"
+
+	aboveBtn = addButton(page, TEXT_OFF, function()
+		-- Se já está ligado, volta para o PlayerGui
+		if aboveMenu then
+			moveGui(false)
+			aboveMenu = false
+			aboveBtn.Text = TEXT_OFF
+			return
+		end
+
+		-- Tenta mover para cima do menu
+		if not moveGui(true) then
+			aboveBtn.Text = "Não suportado neste executor"
+			task.delay(3, function()
+				if aboveBtn.Parent then
+					aboveBtn.Text = TEXT_OFF
+				end
+			end)
+			return
+		end
+		aboveMenu = true
+		aboveBtn.Text = TEXT_ON
+
+		-- Botão de confirmação: se você não clicar em 8 segundos, o painel volta sozinho
+		local kept = false
+		local confirm = new("TextButton", {
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(0.5, 0, 0, 12),
+			Size = UDim2.fromOffset(300, 36),
+			BackgroundColor3 = C.accent,
+			TextColor3 = Color3.new(1, 1, 1),
+			Font = Enum.Font.GothamBold,
+			TextSize = 13,
+			BorderSizePixel = 0,
+			ZIndex = 10,
+		}, gui)
+		corner(confirm)
+		confirm.MouseButton1Click:Connect(function()
+			kept = true
+			confirm:Destroy()
+		end)
+
+		task.spawn(function()
+			for s = 8, 1, -1 do
+				if kept or not confirm.Parent then
+					return
+				end
+				confirm.Text = "Está visível? Clique para manter (" .. s .. ")"
+				task.wait(1)
+			end
+			if not kept and confirm.Parent then
+				confirm:Destroy()
+				moveGui(false)
+				aboveMenu = false
+				aboveBtn.Text = TEXT_OFF
+			end
+		end)
+	end)
+
 	addButton(page, "Descarregar painel", cleanup)
 end)
 
