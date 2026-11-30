@@ -1,3 +1,12 @@
+print("versão carregada: v2")
+pcall(function()
+	game:GetService("StarterGui"):SetCore("SendNotification", {
+		Title = "Painel",
+		Text = "Código v2 executou",
+		Duration = 5,
+	})
+end)
+
 -- Pega os serviços do Roblox que o painel precisa
 local cloneref = cloneref or function(x) return x end
 local Players = cloneref(game:GetService("Players"))
