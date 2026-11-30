@@ -74,7 +74,7 @@ end
 
 -- Janela
 local gui = new("ScreenGui", {
-	Name = "PainelScript",
+	Name = "Dex",
 	ResetOnSpawn = false,
 	IgnoreGuiInset = true,
 	DisplayOrder = 999,
