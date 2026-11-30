@@ -1,3 +1,20 @@
+local url = "https://raw.githubusercontent.com/Snoop3m/script/refs/heads/main/dex.lua?nocache=" .. tostring(os.time()) .. tostring(math.random(1000, 9999))
+
+local res = request({
+	Url = url,
+	Method = "GET",
+	Headers = {
+		["Cache-Control"] = "no-cache",
+		["Pragma"] = "no-cache",
+	},
+})
+
+if res and res.Success then
+	loadstring(res.Body)()
+else
+	warn("falhou ao baixar", res and res.StatusCode)
+end
+
 print("versão carregada: v2")
 pcall(function()
 	game:GetService("StarterGui"):SetCore("SendNotification", {
