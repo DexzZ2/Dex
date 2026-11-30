@@ -1,9 +1,3 @@
-if res and res.Success then
-	loadstring(res.Body)()
-else
-	warn("falhou ao baixar", res and res.StatusCode)
-end
-
 -- Pega os serviços do Roblox que o script precisa
 local cloneref = cloneref or function(x) return x end
 local Players = cloneref(game:GetService("Players"))
